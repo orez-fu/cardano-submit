@@ -1,0 +1,7 @@
+
+apiVersion: v2
+name: cardano-stack
+description: Cardano node (preprod) with Mithril fast bootstrap, cardano-db-sync, optional relay+HPA, and demo Postgres
+type: application
+version: 0.2.0
+appVersion: "preprod"

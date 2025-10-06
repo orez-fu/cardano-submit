@@ -1,0 +1,86 @@
+
+{{- if .Values.relay.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: cardano-relay
+  namespace: {{ include "cardano.ns" . }}
+  labels:
+    app: cardano-relay
+    {{- include "cardano.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: cardano-relay
+  ports:
+    - name: p2p
+      port: {{ .Values.relay.service.p2pPort }}
+      targetPort: {{ .Values.relay.service.p2pPort }}
+    - name: metrics
+      port: {{ .Values.relay.service.metricsPort }}
+      targetPort: {{ .Values.relay.service.metricsPort }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: cardano-relay
+  namespace: {{ include "cardano.ns" . }}
+  labels:
+    app: cardano-relay
+    {{- include "cardano.labels" . | nindent 4 }}
+spec:
+  serviceName: cardano-relay
+  replicas: {{ .Values.relay.replicas }}
+  selector:
+    matchLabels:
+      app: cardano-relay
+  template:
+    metadata:
+      labels:
+        app: cardano-relay
+        {{- include "cardano.labels" . | nindent 8 }}
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: cardano-node
+          image: {{ .Values.relay.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            - name: NETWORK
+              value: "{{ .Values.network }}"
+          ports:
+            - containerPort: {{ .Values.relay.service.p2pPort }}
+              name: p2p
+            - containerPort: {{ .Values.relay.service.metricsPort }}
+              name: metrics
+          resources:
+            requests:
+              cpu: {{ .Values.relay.resources.requests.cpu | quote }}
+              memory: {{ .Values.relay.resources.requests.memory | quote }}
+            limits:
+              cpu: {{ .Values.relay.resources.limits.cpu | quote }}
+              memory: {{ .Values.relay.resources.limits.memory | quote }}
+          volumeMounts:
+            - name: node-db
+              mountPath: /data/db
+            - name: node-ipc
+              mountPath: /ipc
+          readinessProbe:
+            tcpSocket: { port: {{ .Values.relay.service.p2pPort }} }
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: {{ .Values.relay.service.p2pPort }} }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+      volumes:
+        - name: node-ipc
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: node-db
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.relay.storage.size | quote }}
+{{- end }}

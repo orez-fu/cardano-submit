@@ -1,0 +1,76 @@
+namespace: cardano
+imagePullPolicy: IfNotPresent
+network: preprod
+
+postgres:
+  enabled: true
+  image: postgres:15
+  username: cexplorer
+  password: change-me-please
+  database: cexplorer
+  storage:
+    size: 50Gi
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "1Gi"
+    limits:
+      cpu: "1"
+      memory: "4Gi"
+
+dbstack:
+  enabled: true
+  node:
+    image: ghcr.io/blinklabs-io/cardano-node:latest
+    storage:
+      size: 30Gi
+    resources:
+      requests:
+        cpu: "1"
+        memory: "4Gi"
+      limits:
+        cpu: "2"
+        memory: "8Gi"
+    initMithril:
+      enabled: true
+      image: ghcr.io/input-output-hk/mithril-client:latest
+      aggregatorEndpoint: "https://aggregator.release-preprod.api.mithril.network/aggregator"
+  dbsync:
+    image: ghcr.io/intersectmbo/cardano-db-sync:13.6.0.4
+    storage:
+      size: 20Gi
+    resources:
+      requests:
+        cpu: "1"
+        memory: "2Gi"
+      limits:
+        cpu: "2"
+        memory: "4Gi"
+  postgres:
+    host: cardano-postgres
+    port: 5432
+
+relay:
+  enabled: true
+  image: ghcr.io/blinklabs-io/cardano-node:latest
+  replicas: 1
+  storage:
+    size: 60Gi
+  resources:
+    requests:
+      cpu: "1"
+      memory: "4Gi"
+    limits:
+      cpu: "2"
+      memory: "8Gi"
+  service:
+    p2pPort: 3001
+    metricsPort: 12798
+
+hpa:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 5
+  cpu:
+    averageUtilization: 70
+

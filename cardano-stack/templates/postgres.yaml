@@ -1,0 +1,69 @@
+
+{{- if .Values.postgres.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: cardano-postgres
+  namespace: {{ include "cardano.ns" . }}
+  labels:
+    app: cardano-postgres
+    {{- include "cardano.labels" . | nindent 4 }}
+spec:
+  ports:
+    - name: pg
+      port: 5432
+      targetPort: 5432
+  selector:
+    app: cardano-postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: cardano-postgres
+  namespace: {{ include "cardano.ns" . }}
+  labels:
+    app: cardano-postgres
+    {{- include "cardano.labels" . | nindent 4 }}
+spec:
+  serviceName: cardano-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cardano-postgres
+  template:
+    metadata:
+      labels:
+        app: cardano-postgres
+        {{- include "cardano.labels" . | nindent 8 }}
+    spec:
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          envFrom:
+            - secretRef:
+                name: cardano-postgres-secret
+          ports:
+            - containerPort: 5432
+              name: pg
+          args: ["-c","shared_buffers=2GB","-c","max_connections=200"]
+          resources:
+            requests:
+              cpu: {{ .Values.postgres.resources.requests.cpu | quote }}
+              memory: {{ .Values.postgres.resources.requests.memory | quote }}
+            limits:
+              cpu: {{ .Values.postgres.resources.limits.cpu | quote }}
+              memory: {{ .Values.postgres.resources.limits.memory | quote }}
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+              subPath: data
+  volumeClaimTemplates:
+    - metadata:
+        name: pgdata
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.postgres.storage.size | quote }}
+{{- end }}

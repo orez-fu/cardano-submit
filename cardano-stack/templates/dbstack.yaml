@@ -1,0 +1,150 @@
+
+{{- if .Values.dbstack.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: cardano-dbstack
+  namespace: {{ include "cardano.ns" . }}
+  labels:
+    app: cardano-dbstack
+    {{- include "cardano.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: cardano-dbstack
+  ports:
+    - name: p2p
+      port: 3001
+      targetPort: 3001
+    - name: metrics
+      port: 12798
+      targetPort: 12798
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: cardano-dbstack
+  namespace: {{ include "cardano.ns" . }}
+  labels:
+    app: cardano-dbstack
+    {{- include "cardano.labels" . | nindent 4 }}
+spec:
+  serviceName: cardano-dbstack
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cardano-dbstack
+  template:
+    metadata:
+      labels:
+        app: cardano-dbstack
+        {{- include "cardano.labels" . | nindent 8 }}
+    spec:
+      terminationGracePeriodSeconds: 60
+      {{- if .Values.dbstack.node.initMithril.enabled }}
+      initContainers:
+        - name: mithril-bootstrap
+          image: {{ .Values.dbstack.node.initMithril.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            - name: NETWORK
+              value: "{{ .Values.network }}"
+            - name: AGGREGATOR_ENDPOINT
+              value: "{{ .Values.dbstack.node.initMithril.aggregatorEndpoint }}"
+          command: ["/bin/sh","-lc"]
+          args:
+            - |
+              set -e
+              echo "Downloading latest Mithril snapshot from $AGGREGATOR_ENDPOINT for $NETWORK..."
+              mithril-client --aggregator-endpoint "$AGGREGATOR_ENDPOINT" download \
+                --download-dir /data/db
+              echo "Mithril snapshot ready."
+          volumeMounts:
+            - name: node-db
+              mountPath: /data/db
+      {{- end }}
+      containers:
+        - name: cardano-node
+          image: {{ .Values.dbstack.node.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            - name: NETWORK
+              value: "{{ .Values.network }}"
+          ports:
+            - containerPort: 3001
+              name: p2p
+            - containerPort: 12798
+              name: metrics
+          resources:
+            requests:
+              cpu: {{ .Values.dbstack.node.resources.requests.cpu | quote }}
+              memory: {{ .Values.dbstack.node.resources.requests.memory | quote }}
+            limits:
+              cpu: {{ .Values.dbstack.node.resources.limits.cpu | quote }}
+              memory: {{ .Values.dbstack.node.resources.limits.memory | quote }}
+          volumeMounts:
+            - name: node-db
+              mountPath: /data/db
+            - name: node-ipc
+              mountPath: /ipc
+          readinessProbe:
+            tcpSocket: { port: 3001 }
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: 3001 }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+
+        - name: cardano-db-sync
+          image: {{ .Values.dbstack.dbsync.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            - name: NETWORK
+              value: "{{ .Values.network }}"
+            - name: POSTGRES_HOST
+              value: "{{ .Values.dbstack.postgres.host }}.{{ include "cardano.ns" . }}.svc.cluster.local"
+            - name: POSTGRES_PORT
+              value: "{{ .Values.dbstack.postgres.port | toString }}"
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: cardano-postgres-secret, key: POSTGRES_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: cardano-postgres-secret, key: POSTGRES_PASSWORD } }
+          volumeMounts:
+            - name: node-ipc
+              mountPath: /node-ipc
+            - name: dbsync-state
+              mountPath: /var/lib/cexplorer
+          resources:
+            requests:
+              cpu: {{ .Values.dbstack.dbsync.resources.requests.cpu | quote }}
+              memory: {{ .Values.dbstack.dbsync.resources.requests.memory | quote }}
+            limits:
+              cpu: {{ .Values.dbstack.dbsync.resources.limits.cpu | quote }}
+              memory: {{ .Values.dbstack.dbsync.resources.limits.memory | quote }}
+          livenessProbe:
+            exec: { command: ["/bin/sh","-c","pg_isready -h {{ .Values.dbstack.postgres.host }} -p {{ .Values.dbstack.postgres.port }} -U $POSTGRES_USER"] }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          readinessProbe:
+            exec: { command: ["/bin/sh","-c","pg_isready -h {{ .Values.dbstack.postgres.host }} -p {{ .Values.dbstack.postgres.port }} -U $POSTGRES_USER"] }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+      volumes:
+        - name: node-ipc
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: node-db
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.dbstack.node.storage.size | quote }}
+    - metadata:
+        name: dbsync-state
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.dbstack.dbsync.storage.size | quote }}
+{{- end }}
